@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { findLanguage } from '../data/languages';
 import { HOSTED } from './ai';
+import { downloadSize, synthesize } from './piper';
 import { getState } from './store';
 import { mouthFor, speakingTime, type Mouth } from './text';
 
@@ -26,88 +27,182 @@ export function voicesFor(code: string, all = synth?.getVoices() ?? []): SpeechS
     .sort((a, b) => score(b) - score(a));
 }
 
-/** Voices arrive late in some browsers, so this re-renders when they do. */
+// Tell the interface when the ways to make sound change.
+const listeners = new Set<() => void>();
+const changed = () => listeners.forEach((l) => l());
+synth?.addEventListener?.('voiceschanged', changed);
+
+/** Browsers load voices in the background, and only once they are asked for. Wait briefly for them. */
+const voicesReady: Promise<unknown> = !synth || synth.getVoices().length ? Promise.resolve() : Promise.race([
+  new Promise((r) => synth.addEventListener?.('voiceschanged', r, { once: true })),
+  new Promise((r) => setTimeout(r, 1500)),
+]);
+
 export function useVoices(code: string): SpeechSynthesisVoice[] {
   const [, bump] = useState(0);
   useEffect(() => {
     const on = () => bump((n) => n + 1);
-    synth?.addEventListener?.('voiceschanged', on);
-    return () => synth?.removeEventListener?.('voiceschanged', on);
+    listeners.add(on);
+    return () => { listeners.delete(on); };
   }, []);
   return voicesFor(code);
 }
 
 interface HostedTts { speak(text: string, opts?: { rate?: number }): Promise<void>; stop(): void }
 let hostedTts: HostedTts | null = null;
-if (HOSTED) {
-  void (globalThis as any).claude.use('tts').then((t: HostedTts | null) => { hostedTts = t; }).catch(() => {});
+const hostedReady: Promise<unknown> = HOSTED
+  ? (globalThis as any).claude.use('tts').then((t: HostedTts | null) => { hostedTts = t; changed(); }).catch(() => {})
+  : Promise.resolve();
+
+// Phones only allow sound that starts from a tap, but a tutor's answer arrives seconds later. Using the voice and
+// the audio player once inside the first tap unlocks both for the rest of the visit.
+const player = typeof Audio === 'undefined' ? null : new Audio();
+const SILENCE = `data:audio/wav;base64,UklGRmQGAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YUAG${'A'.repeat(2136)}`;
+if (typeof document !== 'undefined') {
+  document.addEventListener('click', () => {
+    if (synth && !synth.speaking) synth.speak(new SpeechSynthesisUtterance(' '));
+    if (player && player.paused) { player.src = SILENCE; player.play().catch(() => {}); }
+  }, { capture: true, once: true });
 }
+
+/** Mouth movement for one line. */
+interface Lips { start(): void; at(charIndex: number): void }
+/** One way of making sound. Resolves when the line was spoken and rejects when it could not be. */
+interface Engine { play(text: string, lips: Lips, stopped: () => boolean): Promise<void>; stop(): void }
+
+let cancelledAt = -Infinity;
+const silence = () => { synth?.cancel(); cancelledAt = performance.now(); };
+
+/** Set once a browser that lists no voices turned out not to speak either, so later lines need not wait. */
+let noVoices = false;
+const systemEngine = (code: string): Engine | null => {
+  if (!synth || findLanguage(code).custom) return null;
+  const voices = voicesFor(code);
+  const voice = voices.find((v) => v.voiceURI === getState().voices[code]) ?? voices[0];
+  // Some phones speak well but list no voices at all. With a list that lacks the language, the wrong voice would read it.
+  if (!voice && (synth.getVoices().length > 0 || HOSTED || noVoices)) return null;
+  return {
+    stop: silence,
+    play: async (text, lips, stopped) => {
+      if (synth.speaking || synth.pending) silence();
+      const wait = 100 - (performance.now() - cancelledAt); // Chrome drops a line that directly follows cancel()
+      if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+      if (stopped()) return;
+      synth.resume();
+      const rate = getState().rate;
+      return new Promise<void>((resolve, reject) => {
+        const u = new SpeechSynthesisUtterance(text);
+        alive.line = u;
+        if (voice) u.voice = voice;
+        u.lang = voice?.lang ?? findLanguage(code).speech;
+        u.rate = rate;
+        const never = setTimeout(() => { dead(); silence(); reject(new Error('The voice did not start.')); }, 5000);
+        // Some voices never report that they ended.
+        let late: ReturnType<typeof setTimeout>;
+        const dead = () => { if (!voice) noVoices = true; };
+        const settle = (then: () => void) => { clearTimeout(never); clearTimeout(late); then(); };
+        u.onstart = () => { clearTimeout(never); lips.start(); late = setTimeout(() => { silence(); resolve(); }, speakingTime(text, rate) * 3 + 8000); };
+        u.onboundary = (e) => lips.at(e.charIndex);
+        u.onend = () => settle(resolve);
+        u.onerror = (e) => settle(() => { if (e.error !== 'not-allowed') dead(); reject(new Error(e.error)); });
+        synth.speak(u);
+      });
+    },
+  };
+};
+// Chrome can discard a line that nothing refers to before it is finished.
+const alive: { line?: SpeechSynthesisUtterance } = {};
+
+const hostedEngine = (): Engine | null => hostedTts && {
+  stop: () => hostedTts!.stop(),
+  play: (text, lips) => { lips.start(); return hostedTts!.speak(text.slice(0, 2000), { rate: Math.max(0.7, getState().rate) }); },
+};
+
+const downloadedEngine = (code: string): Engine | null => (!player || !getState().added[code] || !downloadSize(code) ? null : {
+  stop: () => player.pause(),
+  play: async (text, lips, stopped) => {
+    const wav = await synthesize(text, code);
+    if (stopped()) return;
+    const url = URL.createObjectURL(wav);
+    try {
+      player.src = url;
+      player.playbackRate = player.defaultPlaybackRate = getState().rate;
+      await player.play();
+      lips.start();
+      await new Promise<void>((resolve, reject) => {
+        player.ontimeupdate = () => { if (player.duration) lips.at((player.currentTime / player.duration) * text.length); };
+        player.onended = () => resolve();
+        player.onpause = () => resolve();
+        player.onerror = () => reject(new Error('The sound could not be played.'));
+      });
+    } finally {
+      player.ontimeupdate = player.onended = player.onpause = player.onerror = null;
+      URL.revokeObjectURL(url);
+    }
+  },
+});
 
 let stopCurrent: (() => void) | null = null;
 export const stopSpeaking = () => stopCurrent?.();
 
+/** Languages whose last line could not be heard. */
+const failed = new Set<string>();
+export const soundFailed = (code: string) => failed.has(code);
+export const clearSoundFailure = (code: string) => { failed.delete(code); changed(); };
+
 /**
- * Speak a line and move a mouth along with it. Resolves true when it was heard to the end, false when it
- * was stopped. With no voice for the language the mouth still moves, so the avatar never freezes.
+ * Speak a line and move a mouth along with it. Tries each way of making sound until one works. Resolves false when
+ * it was stopped. If nothing works the mouth still moves, and soundFailed() lets the page say so.
  */
-export function speak(text: string, code: string, onMouth: (m: Mouth) => void = () => {}): Promise<boolean> {
+export async function speak(text: string, code: string, onMouth: (m: Mouth) => void = () => {}): Promise<boolean> {
   stopSpeaking();
-  const s = getState();
-  const chars = Array.from(text);
-  const total = speakingTime(text, s.rate);
+  let stopped = false, timer = 0, engine: Engine | null = null, wake = () => {};
+  const halted = new Promise<void>((r) => { wake = r; });
+  const stop = () => { stopped = true; wake(); engine?.stop(); };
+  stopCurrent = stop;
 
-  return new Promise((resolve) => {
-    let timer = 0, watchdog = 0, done = false;
-    // Position in the text is estimated from the clock and corrected by the voice's own word events.
-    let from = 0, since = 0;
-
-    const finish = (heard: boolean) => {
-      if (done) return;
-      done = true;
-      clearInterval(timer);
-      clearTimeout(watchdog);
-      if (stopCurrent === stop) stopCurrent = null;
-      onMouth('closed');
-      resolve(heard);
-    };
-    const start = () => {
-      if (timer || done) return;
+  // Position in the text is estimated from the clock and corrected by the voice's own progress.
+  const total = speakingTime(text, getState().rate);
+  let from = 0, since = 0;
+  const lips: Lips = {
+    start: () => {
+      from = 0;
       since = performance.now();
+      clearInterval(timer);
       timer = window.setInterval(() => {
-        const at = from + ((performance.now() - since) / total) * chars.length;
-        onMouth(at < chars.length ? mouthFor(chars[Math.floor(at)]) : 'closed');
+        const at = Math.floor(from + ((performance.now() - since) / total) * text.length);
+        onMouth(at < text.length ? mouthFor(String.fromCodePoint(text.codePointAt(at)!)) : 'closed');
       }, 85);
-    };
-    const silent = () => { start(); watchdog = window.setTimeout(() => finish(true), total); };
-    const stop = () => { finish(false); synth?.cancel(); hostedTts?.stop(); };
-    stopCurrent = stop;
+    },
+    at: (i) => { from = i; since = performance.now(); },
+  };
 
-    const voices = voicesFor(code);
-    const voice = voices.find((v) => v.voiceURI === s.voices[code]) ?? voices[0];
-
-    if (voice && synth) {
-      const u = new SpeechSynthesisUtterance(text);
-      u.voice = voice;
-      u.lang = voice.lang;
-      u.rate = s.rate;
-      u.onstart = start;
-      u.onboundary = (e) => { from = Array.from(text.slice(0, e.charIndex)).length; since = performance.now(); };
-      u.onend = () => finish(true);
-      u.onerror = () => finish(false);
-      synth.cancel();
-      synth.speak(u);
-      // Some voices never report that they ended.
-      watchdog = window.setTimeout(() => { synth.cancel(); finish(true); }, total * 3 + 8000);
-    } else if (hostedTts) {
-      start();
-      hostedTts.speak(text.slice(0, 2000), { rate: Math.max(0.7, s.rate) }).then(() => finish(true), () => finish(false));
-    } else {
-      silent();
+  await Promise.race([Promise.all([voicesReady, hostedReady]), halted]);
+  let heard = false;
+  // A voice the learner chose to download comes first.
+  for (const make of [() => downloadedEngine(code), () => systemEngine(code), hostedEngine]) {
+    if (stopped || heard) break;
+    engine = make();
+    if (!engine) continue;
+    try {
+      await Promise.race([engine.play(text, lips, () => stopped), halted]);
+      heard = true;
+    } catch (e) {
+      clearInterval(timer);
+      if (!stopped) console.warn('Voice failed, trying the next one:', (e as { message?: string })?.message ?? e);
     }
-  });
+  }
+  if (!stopped) {
+    if (failed.has(code) === heard) { if (heard) failed.delete(code); else failed.add(code); changed(); }
+    if (!heard) { lips.start(); await Promise.race([new Promise((r) => setTimeout(r, total)), halted]); }
+  }
+  clearInterval(timer);
+  if (stopCurrent === stop) { stopCurrent = null; onMouth('closed'); }
+  return !stopped;
 }
 
-export const canSpeak = (code: string) => voicesFor(code).length > 0 || !!hostedTts;
+export const canSpeak = (code: string) =>
+  !!getState().added[code] || voicesFor(code).length > 0 || !!hostedTts || (!!synth && !synth.getVoices().length && !noVoices && !HOSTED && !findLanguage(code).custom);
 
 const Recognition: any = (globalThis as any).SpeechRecognition ?? (globalThis as any).webkitSpeechRecognition;
 export const canListen = (code: string) => !!Recognition && !findLanguage(code).custom;

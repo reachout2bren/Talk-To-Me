@@ -60,6 +60,8 @@ nav i { font-style: normal; font-size: 13px; background: #ffd23f; color: #22223a
 .remove { color: var(--soft); font-size: 15px; min-height: 44px; padding: 0 8px; } .remove:hover { color: var(--red-ink); }
 .callout { background: var(--sky); padding: 16px 18px; border-radius: 12px; }
 
+.voice-help { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 12px 14px; } .voice-help b { flex-basis: 100%; }
+
 .reader { display: grid; grid-template-columns: minmax(0, 720px); justify-content: center; gap: 40px; padding: 20px 16px 80px; } .reader.with-panel { grid-template-columns: minmax(0, 660px) 350px; }
 .reader article { display: grid; gap: 20px; align-content: start; } .text { font-size: 23px; line-height: 1.85; } .text p + p { margin-top: .8em; }
 .text .w { cursor: pointer; border-radius: 5px; } .w:hover { background: var(--sky); } .w.learning { background: var(--yellow); }

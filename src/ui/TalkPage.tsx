@@ -8,6 +8,7 @@ import { canListen, canSpeak, listen, speak, stopSpeaking, useVoices } from '../
 import { setState, useStore } from '../lib/store';
 import { similarity, type Mouth } from '../lib/text';
 import { Stage, type Mood } from './Avatar';
+import { VoiceHelp } from './VoiceHelp';
 import { Back, Mic, Send, Sound, Stop } from './icons';
 
 export function TalkPage() {
@@ -98,12 +99,6 @@ const MicButton = ({ mic, disabled }: { mic: Mic; disabled?: boolean }) => (
   </button>
 );
 
-const VoiceNote = () => {
-  const { lang } = useStore();
-  if (canSpeak(lang)) return null;
-  return <p className="note">This browser has no {findLanguage(lang).name} voice, so read along. Microsoft Edge has the most languages.</p>;
-};
-
 interface Message extends Partial<Reply> { from: 'tutor' | 'me'; text: string }
 
 function Live({ scene, onBack }: { scene: Scene; onBack: () => void }) {
@@ -188,7 +183,7 @@ function Live({ scene, onBack }: { scene: Scene; onBack: () => void }) {
             ))}</div>
           )}
           {mic.error && <p className="note" role="alert">{mic.error}</p>}
-          <VoiceNote />
+          <VoiceHelp onAdded={() => void av.say(last?.from === 'tutor' ? last.text : '')} />
           <form onSubmit={(e) => { e.preventDefault(); send(draft); }}>
             {mic.available && <MicButton mic={mic} disabled={busy} />}
             <input id="say" aria-label="Your answer" lang={s.lang} dir="auto" autoComplete="off" value={mic.listening ? mic.heard : draft} readOnly={mic.listening}
@@ -240,7 +235,7 @@ function Guided({ onBack }: { onBack: () => void }) {
         </div>
         {!done && <div className="compose">
           {mic.error && <p className="note" role="alert">{mic.error}</p>}
-          <VoiceNote />
+          <VoiceHelp onAdded={() => void av.say(lines[at])} />
           <div className="row center">{mic.available && <MicButton mic={mic} />}<button className={good || !mic.available ? 'btn' : 'btn quiet'} onClick={next}>{good ? 'Continue' : 'I said it, continue'}</button></div>
         </div>}
       </div>

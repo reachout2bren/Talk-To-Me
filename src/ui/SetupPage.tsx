@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { HOSTED, askJson, useAi } from '../lib/ai';
-import { speak, useVoices } from '../lib/speech';
+import { canSpeak, speak, useVoices } from '../lib/speech';
 import { setState, useStore, type ProviderId, type State } from '../lib/store';
 import { STARTERS } from '../data/starters';
 import { LanguageButton } from './LanguagePicker';
+import { VoiceHelp } from './VoiceHelp';
 
 const CLAUDE_MODELS = [
   ['claude-opus-5-6', 'Claude Opus 5.6, best quality'],
@@ -39,14 +40,15 @@ export function SetupPage() {
       </section>
       <section>
         <h2>Voice</h2>
-        {voices.length > 0 ? (
+        {voices.length > 0 && !s.added[s.lang] ? (
           <div className="field"><label htmlFor="voice">Speaker</label>
             <select id="voice" value={s.voices[s.lang] ?? voices[0].voiceURI} onChange={(e) => setState({ voices: { ...s.voices, [s.lang]: e.target.value } })}>
               {voices.map((v) => <option key={v.voiceURI} value={v.voiceURI}>{v.name}</option>)}
             </select></div>
-        ) : <p className="note">This browser has no voice for this language. Microsoft Edge has the most, and you can add voices in your system’s speech settings.</p>}
+        ) : null}
+        <VoiceHelp always />
         <div className="field"><label htmlFor="rate">Speed</label><input id="rate" type="range" min="0.5" max="1.3" step="0.1" value={s.rate} onChange={(e) => setState({ rate: Number(e.target.value) })} /></div>
-        {voices.length > 0 && <button className="btn quiet" onClick={() => void speak(STARTERS[s.lang]?.cafe[0] ?? '1, 2, 3', s.lang)}>Hear it</button>}
+        {canSpeak(s.lang) && <button className="btn quiet" onClick={() => void speak(STARTERS[s.lang]?.cafe[0] ?? '1, 2, 3', s.lang)}>Hear it</button>}
       </section>
       <section>
         <h2>AI for conversation</h2>

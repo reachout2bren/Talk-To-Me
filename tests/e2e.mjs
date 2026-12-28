@@ -1,7 +1,8 @@
 // Drives the built app in Chromium. Wikipedia, Wiktionary, the AI and the microphone are stand-ins.
 // Usage: npm run build && CHROME=/path/to/chrome npm run test:e2e
 import assert from 'node:assert/strict';
-import { mkdirSync } from 'node:fs';
+import fs, { mkdirSync } from 'node:fs';
+import http from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 
@@ -116,6 +117,58 @@ assert.match(await text('.fix'), /Quiero un café/);
 assert.equal(sent.messages.at(-1).content, 'Yo querer café');
 assert.deepEqual(sent.messages.map((m) => m.role), ['user', 'assistant', 'user']);
 await shot('live');
+
+// Sound, with stand-ins for the browser's voices
+const site = http.createServer((_, res) => { res.setHeader('content-type', 'text/html'); res.end(fs.readFileSync(new URL('../dist/index.html', import.meta.url))); }).listen(0);
+const origin = `http://localhost:${site.address().port}/`;
+async function voicePage(kind) {
+  const p = await browser.newPage();
+  await p.route('**/*', (r) => (r.request().url().startsWith(origin) || r.request().url().startsWith('data:') ? r.continue() : r.abort()));
+  await p.addInitScript((k) => {
+    const target = new EventTarget();
+    let voices = [], cancelled = -1e9;
+    const named = { late: 'es-ES', dead: 'es-ES', english: 'en-US' }[k];
+    const fake = Object.assign(target, {
+      said: [], speaking: false, pending: false, getVoices: () => voices, resume() {},
+      cancel() { fake.speaking = false; cancelled = performance.now(); },
+      speak(u) {
+        if (u.text.trim() === '' || performance.now() - cancelled < 20) return; // dropped, as Chrome does after cancel()
+        fake.said.push([u.text, u.lang]);
+        if (k === 'dead') return;
+        fake.speaking = true;
+        setTimeout(() => { u.onstart?.(); setTimeout(() => { if (fake.speaking) { fake.speaking = false; u.onend?.(); } }, 400); }, 10);
+      },
+    });
+    setTimeout(() => { voices = [{ name: 'V', lang: named, voiceURI: 'v', localService: true }]; target.dispatchEvent(new Event('voiceschanged')); }, 700);
+    Object.defineProperty(globalThis, 'speechSynthesis', { value: fake });
+    globalThis.SpeechSynthesisUtterance = class { constructor(t) { this.text = t; } };
+  }, kind);
+  await p.goto(`${origin}#talk`);
+  await p.click('.scene.warm');
+  return p;
+}
+{
+  const p = await voicePage('late'); // the tap comes before the browser has loaded its voices
+  await p.waitForFunction(() => speechSynthesis.said.length === 1);
+  await p.click('[aria-label="Hear it again"]');
+  await p.click('[aria-label="Hear it again"]');
+  await p.click('[aria-label="Hear your line"]'); // interrupts the lines before
+  await p.waitForFunction(() => speechSynthesis.said.at(-1)[0] === 'Un café, por favor.');
+  assert.equal((await p.evaluate(() => speechSynthesis.said))[0][1], 'es-ES');
+  assert.equal(await p.locator('.voice-help').count(), 0);
+  await p.close();
+  const none = await voicePage('english');
+  await none.waitForSelector('text=This device has no Spanish voice');
+  await none.waitForSelector('text=Add a free Spanish voice');
+  assert.equal((await none.evaluate(() => speechSynthesis.said)).length, 0, 'an English voice must not read Spanish');
+  await none.click('text=Add a free Spanish voice');
+  await none.waitForSelector('text=could not be downloaded');
+  await none.close();
+  const dead = await voicePage('dead');
+  await dead.waitForSelector('text=The voice on this device did not play', { timeout: 15000 });
+  await dead.close();
+  site.close();
+}
 
 // Every starter language opens in the reader; phone width never scrolls sideways
 await page.setViewportSize({ width: 390, height: 800 });

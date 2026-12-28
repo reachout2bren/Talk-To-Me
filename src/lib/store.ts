@@ -23,6 +23,8 @@ export interface State {
   tutor: string;
   rate: number;
   voices: Record<string, string>;
+  /** Languages whose voice was downloaded to this browser */
+  added: Record<string, boolean>;
   provider: ProviderId;
   claudeKey: string;
   claudeModel: string;
@@ -36,7 +38,7 @@ export interface State {
 const KEY = 'talk-to-me:v1'; // was 'openparley:v1' before the app was renamed
 
 const DEFAULTS: State = {
-  lang: 'es', home: 'en', level: 'A1', tutor: 'mara', rate: 0.9, voices: {},
+  lang: 'es', home: 'en', level: 'A1', tutor: 'mara', rate: 0.9, voices: {}, added: {},
   provider: 'none', claudeKey: '', claudeModel: 'claude-opus-5-6',
   openaiUrl: 'http://localhost:11434/v1', openaiKey: '', openaiModel: '',
   words: {}, texts: [],

@@ -27,7 +27,8 @@ Open the address it prints. `npm run build` makes a single file, `dist/index.htm
 | Wikipedia reading | 300+, one per Wikipedia edition listed in `src/data/languages.ts` |
 | Your own texts | any |
 | AI conversation and stories | whatever your AI model knows; quality drops for small languages |
-| Voices and speech recognition | whatever your browser and system provide |
+| Voices | your browser and system, or a free [Piper](https://github.com/rhasspy/piper) voice (34 languages) that the learner adds with one tap |
+| Speech recognition | whatever your browser and system provide |
 
 The menus are in English. Explanations can be in any language once an AI is connected.
 
@@ -53,6 +54,12 @@ npm run build && npm run test:e2e   # browser test, needs Chrome (or set CHROME 
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). Corrections from native speakers are the most useful help: the starter texts are machine-written and have not been checked by native speakers yet.
+
+## Downloaded voices
+
+When a device has no voice for a language, the app offers a free one (28 to 77 MB, kept in the browser). It is fetched from Hugging Face, and it runs on the device, so the text being spoken is not sent anywhere. The code that runs it comes from cdnjs and jsDelivr. This needs the hosted site or a web server, not a file opened from disk.
+
+Each voice has its own license, listed in the [voice collection](https://huggingface.co/rhasspy/piper-voices). The pronunciation step uses eSpeak NG (GPL-3.0). It is loaded at run time and is not part of this repository.
 
 ## License
 

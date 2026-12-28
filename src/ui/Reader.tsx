@@ -6,6 +6,7 @@ import { canSpeak, speak, stopSpeaking, useVoices } from '../lib/speech';
 import { putWord, removeWord, useStore, wordKey } from '../lib/store';
 import { tokenize } from '../lib/text';
 import { define, type Definition } from '../lib/wiki';
+import { VoiceHelp } from './VoiceHelp';
 import { Back, Close, Sound, Stop } from './icons';
 
 export interface Sentence { text: string; tr?: string }
@@ -48,6 +49,7 @@ export function Reader({ text, onBack }: { text: ReadingText; onBack: () => void
           <button className="plain" onClick={onBack}><Back /> All texts</button>
           {canSpeak(s.lang) && <button className="btn quiet" onClick={() => void playAll()}>{playing ? <><Stop /> Stop</> : <><Sound /> Read aloud</>}</button>}
         </div>
+        <VoiceHelp />
         <h1 lang={s.lang} dir={lang.rtl ? 'rtl' : 'auto'}>{text.title}</h1>
         <div className="text" lang={s.lang} dir={lang.rtl ? 'rtl' : 'auto'}>
           {tokens.map((p, pi) => (
