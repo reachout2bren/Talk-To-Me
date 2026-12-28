@@ -1,5 +1,7 @@
 # Talk To Me
 
+**[Open the app](https://reachout2bren.github.io/Talk-To-Me/)**
+
 Learn a language by **reading** and by **talking with an AI avatar**. It runs entirely in your browser: no account, no server, no tracking.
 
 - **Read** a starter story, any Wikipedia article, your own text, or a story an AI writes at your level. Tap a word for its meaning, tap through sentences, listen, and save words.
