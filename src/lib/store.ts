@@ -33,7 +33,7 @@ export interface State {
   texts: SavedText[];
 }
 
-const KEY = 'openparley:v1';
+const KEY = 'talk-to-me:v1'; // was 'openparley:v1' before the app was renamed
 
 const DEFAULTS: State = {
   lang: 'es', home: 'en', level: 'A1', tutor: 'mara', rate: 0.9, voices: {},
@@ -44,7 +44,7 @@ const DEFAULTS: State = {
 
 function load(): State {
   try {
-    return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') };
+    return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) ?? localStorage.getItem('openparley:v1') ?? '{}') };
   } catch {
     return DEFAULTS;
   }

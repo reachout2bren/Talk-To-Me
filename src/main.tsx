@@ -37,7 +37,7 @@ function App() {
   );
   return <>
     <header className="top">
-      <a className="logo" href="#">Openparley</a>
+      <a className="logo" href="#">Talk To Me</a>
       <nav aria-label="Main">{tab('read', 'Read')}{tab('talk', 'Talk')}{tab('words', <>Words{due > 0 && <i>{due}</i>}</>)}</nav>
       <button className="pick" onClick={() => setPicking(true)} aria-label={`Learning ${findLanguage(s.lang).name}. Change language`}><span>{findLanguage(s.lang).name}</span><Down /></button>
       <a className="gear" href="#setup" aria-label="Setup" aria-current={page === 'setup' ? 'page' : undefined}><Gear /></a>

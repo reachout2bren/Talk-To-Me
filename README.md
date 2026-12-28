@@ -1,4 +1,4 @@
-# Openparley
+# Talk To Me
 
 Learn a language by **reading** and by **talking with an AI avatar**. It runs entirely in your browser: no account, no server, no tracking.
 
@@ -37,7 +37,7 @@ Open **Setup** in the app.
 - **Local, free**: run [Ollama](https://ollama.com), pull a model, and enter its name. If you open the built file directly or from another site, allow that origin with Ollama's `OLLAMA_ORIGINS` setting.
 - **Other**: any server with an OpenAI-style `/chat/completions` endpoint that accepts requests from browsers.
 
-Keys are stored unencrypted in your browser's local storage and sent only to the service you choose. If you host Openparley for other people, never build your own key into it.
+Keys are stored unencrypted in your browser's local storage and sent only to the service you choose. If you host Talk To Me for other people, never build your own key into it.
 
 ## Privacy
 
